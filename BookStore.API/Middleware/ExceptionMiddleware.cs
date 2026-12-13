@@ -1,10 +1,18 @@
+﻿using BookStore.Application.Shared;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
-namespace Task_Manager.API.Middlewares
+namespace BookStore.API.Middleware
 {
     public class ExceptionMiddleware
     {
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters = { new JsonStringEnumConverter() }
+        };
+
         private readonly RequestDelegate _next;
         private readonly ILogger<ExceptionMiddleware> _logger;
         private readonly IWebHostEnvironment _env;
@@ -28,16 +36,9 @@ namespace Task_Manager.API.Middlewares
                 context.Response.ContentType = "application/json";
                 context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
 
-                if (_env.IsDevelopment())
-                {
-                    var resultDev = JsonSerializer.Serialize(new { error = ex.Message, stackTrace = ex.StackTrace });
-                    await context.Response.WriteAsync(resultDev);
-                }
-                else
-                {
-                    var result = JsonSerializer.Serialize(new { error = "An unexpected error occurred." });
-                    await context.Response.WriteAsync(result);
-                }
+                var message = _env.IsDevelopment() ? ex.Message : "An unexpected error occurred.";
+                var payload = ResponseResult.Fail(500, message, "حدث خطأ غير متوقع");
+                await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
             }
         }
     }

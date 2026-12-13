@@ -1,9 +1,9 @@
 ﻿using BookStore.Domain.Interfaces;
 using BookStore.Presistance.Context;
+using BookStore.Presistance.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Task_Manager.Persistence.Repositories;
 
 namespace BookStore.Presistance
 {

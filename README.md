@@ -1,46 +1,33 @@
-# BookStore
+# BookStore E-Commerce API
 
-Simple Book Store API built with .NET 10 following a clean layered architecture.
+Clean Architecture .NET 10 Web API for a full-featured online bookstore.
 
-## Requirements
+## Architecture
 
-- .NET 10 SDK
-- (Optional) dotnet-ef tool for migrations: `dotnet tool install --global dotnet-ef`
-
-## Projects
-
-- BookStore.API — ASP.NET Core Web API (startup project)
-- BookStore.Application — Application layer (services, DTOs, validation)
-- BookStore.Infrastructure — Infrastructure helpers
-- BookStore.Presistance — Entity Framework Core persistence (DbContext, repositories)
-- BookStore.Domain — Domain entities and interfaces
+- **BookStore.Domain** — Entities (`User`, `Category`, `Book`, `Order`, `OrderItem`, `Review`), enums, repository & UoW interfaces
+- **BookStore.Application** — DTOs, FluentValidation validators, AutoMapper profile, business services, `ResponseResult` envelope
+- **BookStore.Infrastructure** — PBKDF2 password hashing and JWT token generation
+- **BookStore.Presistance** — EF Core SQL Server `BookStoreDbContext`, entity configurations, generic repository, migrations, and automatic database seeder
+- **BookStore.API** — Controllers (`Auth`, `Categories`, `Books`, `Reviews`, `Orders`, `Admin`, `Uploads`), JWT authentication, global exception middleware, Swagger UI
 
 ## Getting Started
 
-1. Restore and build
-
-   dotnet restore
+1. Ensure SQL Server (`SQLEXPRESS` or update `ConnectionStrings:DefaultConnection` in `BookStore.API/appsettings.json`) is running.
+2. Restore and build:
+   ```bash
    dotnet build
-
-2. (Optional) Create and apply EF migrations
-
-   dotnet ef migrations add InitialCreate --project BookStore.Presistance --startup-project BookStore.API
-   dotnet ef database update --project BookStore.Presistance --startup-project BookStore.API
-
-3. Run the API
-
+   ```
+3. Run the API (pending EF migrations and seed data are applied automatically on startup):
+   ```bash
    dotnet run --project BookStore.API
+   ```
+   - HTTPS: `https://localhost:7161`
+   - HTTP: `http://localhost:5261`
+   - Swagger UI: `https://localhost:7161/swagger`
 
-The API exposes Swagger when running in development.
+## Seeded Demo Accounts
 
-## Notable libraries
-
-- AutoMapper (mapping profiles)
-- FluentValidation (DTO validation)
-- Entity Framework Core (data access)
-- Swashbuckle/Swagger (API docs)
-
-## Notes
-
-- Projects target .NET 10.
-- If you encounter package advisory warnings during restore (for example NU1903), ensure packages are updated. The repository was updated to use AutoMapper 12.0.1 to address a reported advisory.
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@bookstore.com` | `Admin@123` |
+| Customer | `customer@bookstore.com` | `Customer@123` |

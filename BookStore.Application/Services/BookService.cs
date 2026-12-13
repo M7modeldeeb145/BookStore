@@ -1,430 +1,291 @@
-using AutoMapper;
 using BookStore.Application.Dtos;
 using BookStore.Application.IServices;
 using BookStore.Application.Shared;
 using BookStore.Domain.Entities;
+using BookStore.Domain.Enums;
 using BookStore.Domain.Interfaces;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
 
 namespace BookStore.Application.Services
 {
     public class BookService : IBookService
     {
         private readonly IUnitOfWork _uow;
-        private readonly IMapper _mapper;
-        private readonly FluentValidation.IValidator<CreateBookDto> _createValidator;
-        private readonly FluentValidation.IValidator<UpdateBookDto> _updateValidator;
+        private readonly IValidator<BookUpsertDto> _validator;
 
-        public BookService(IUnitOfWork uow, IMapper mapper,
-            FluentValidation.IValidator<CreateBookDto> createValidator,
-            FluentValidation.IValidator<UpdateBookDto> updateValidator)
+        public BookService(IUnitOfWork uow, IValidator<BookUpsertDto> validator)
         {
             _uow = uow;
-            _mapper = mapper;
-            _createValidator = createValidator;
-            _updateValidator = updateValidator;
+            _validator = validator;
         }
 
-        public async Task<ResponseResult> CreateAsync(CreateBookDto dto)
+        public static Expression<Func<Book, BookDto>> ProjectToDto => b => new BookDto
         {
-            try
+            Id = b.Id,
+            Title = b.Title,
+            TitleAr = b.TitleAr,
+            Author = b.Author,
+            AuthorAr = b.AuthorAr,
+            Isbn = b.Isbn,
+            Description = b.Description,
+            DescriptionAr = b.DescriptionAr,
+            Price = b.Price,
+            DiscountPrice = b.DiscountPrice,
+            FinalPrice = b.DiscountPrice ?? b.Price,
+            StockQuantity = b.StockQuantity,
+            CoverImageUrl = b.CoverImageUrl,
+            ImageUrls = b.Images
+                .Where(i => !i.IsDeleted)
+                .OrderBy(i => i.SortOrder)
+                .ThenBy(i => i.Id)
+                .Select(i => i.ImageUrl)
+                .ToList(),
+            Publisher = b.Publisher,
+            PublishedDate = b.PublishedDate,
+            PageCount = b.PageCount,
+            Language = b.Language,
+            IsFeatured = b.IsFeatured,
+            CategoryId = b.CategoryId,
+            CategoryName = b.Category != null ? b.Category.Name : string.Empty,
+            CategoryNameAr = b.Category != null ? b.Category.NameAr : null,
+            AverageRating = b.Reviews.Any(r => !r.IsDeleted)
+                ? Math.Round(b.Reviews.Where(r => !r.IsDeleted).Average(r => (double)r.Rating), 2)
+                : 0,
+            ReviewCount = b.Reviews.Count(r => !r.IsDeleted),
+            SoldCount = b.OrderItems
+                .Where(oi => !oi.IsDeleted && oi.Order != null && !oi.Order.IsDeleted && oi.Order.Status != OrderStatus.Cancelled)
+                .Sum(oi => (int?)oi.Quantity) ?? 0,
+            CreatedAt = b.CreatedAt
+        };
+
+        public async Task<ResponseResult> GetAllAsync(BookQueryParams query)
+        {
+            var page = Math.Max(1, query.Page);
+            var pageSize = Math.Clamp(query.PageSize, 1, 100);
+
+            var booksQuery = _uow.Repository<Book>().Query().AsNoTracking();
+
+            if (!string.IsNullOrWhiteSpace(query.Search))
             {
-                var validation = await _createValidator.ValidateAsync(dto);
-                if (!validation.IsValid)
-                {
-                    return new ResponseResult
-                    {
-                        Result = Result.Failed,
-                        Code = 400,
-                        MessageEn = string.Join(" | ", validation.Errors.Select(e => e.ErrorMessage)),
-                        MessageAr = string.Join(" | ", validation.Errors.Select(e => e.ErrorMessage))
-                    };
-                }
-
-                // ensure unique title
-                var existing = await _uow.Repository<Book>().GetAsync(b => b.Title.ToLower() == dto.Title.ToLower());
-                if (existing != null)
-                {
-                    return new ResponseResult 
-                    { 
-                        Result = Result.Exist, 
-                        Code = 400, 
-                        MessageEn = "A book with the same title already exists",
-                        MessageAr = "يوجد كتاب بنفس العنوان بالفعل"
-                    };
-                }
-
-                var book = new Book { Title = dto.Title, TotalCopies = dto.TotalCopies, AvailableCopies = dto.TotalCopies };
-                await _uow.Repository<Book>().CreateAsync(book);
-                await _uow.SaveAsync();
-
-                var createdDto = _mapper.Map<BookDto>(book);
-                return new ResponseResult 
-                { 
-                    Result = Result.Success, 
-                    Code = 201, 
-                    Data = createdDto, 
-                    DataCount = 1, 
-                    MessageEn = "Book created successfully",
-                    MessageAr = "تم إنشاء الكتاب بنجاح"
-                };
+                var term = query.Search.Trim().ToLower();
+                booksQuery = booksQuery.Where(b =>
+                    b.Title.ToLower().Contains(term) ||
+                    (b.TitleAr != null && b.TitleAr.ToLower().Contains(term)) ||
+                    b.Author.ToLower().Contains(term) ||
+                    (b.AuthorAr != null && b.AuthorAr.ToLower().Contains(term)) ||
+                    (b.Isbn != null && b.Isbn.ToLower().Contains(term)));
             }
-            catch (Exception ex)
+
+            if (query.CategoryId.HasValue)
+                booksQuery = booksQuery.Where(b => b.CategoryId == query.CategoryId.Value);
+
+            if (query.MinPrice.HasValue)
+                booksQuery = booksQuery.Where(b => (b.DiscountPrice ?? b.Price) >= query.MinPrice.Value);
+
+            if (query.MaxPrice.HasValue)
+                booksQuery = booksQuery.Where(b => (b.DiscountPrice ?? b.Price) <= query.MaxPrice.Value);
+
+            if (query.InStock == true)
+                booksQuery = booksQuery.Where(b => b.StockQuantity > 0);
+
+            if (query.Featured == true)
+                booksQuery = booksQuery.Where(b => b.IsFeatured);
+
+            var totalCount = await booksQuery.CountAsync();
+
+            var projected = booksQuery.Select(ProjectToDto);
+
+            projected = (query.SortBy?.ToLowerInvariant()) switch
             {
-                return new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = ex.Message 
-                };
-            }
+                "price_asc" => projected.OrderBy(b => b.FinalPrice).ThenBy(b => b.Title),
+                "price_desc" => projected.OrderByDescending(b => b.FinalPrice).ThenBy(b => b.Title),
+                "title" => projected.OrderBy(b => b.Title),
+                "rating" => projected.OrderByDescending(b => b.AverageRating).ThenByDescending(b => b.ReviewCount),
+                "bestselling" => projected.OrderByDescending(b => b.SoldCount).ThenByDescending(b => b.AverageRating),
+                _ => projected.OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.Id)
+            };
+
+            var items = await projected
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            return ResponseResult.Paged(new PagedList<BookDto> { Items = items, TotalCount = totalCount }, "Books retrieved successfully");
         }
 
-        public async Task<ResponseResult> UpdateAsync(UpdateBookDto dto)
+        public async Task<ResponseResult> GetByIdAsync(int id)
         {
-            try
-            {
-                var validation = await _updateValidator.ValidateAsync(dto);
-                if (!validation.IsValid)
-                {
-                    return new ResponseResult
-                    {
-                        Result = Result.Failed,
-                        Code = 400,
-                        MessageEn = string.Join(" | ", validation.Errors.Select(e => e.ErrorMessage)),
-                        MessageAr = string.Join(" | ", validation.Errors.Select(e => e.ErrorMessage))
-                    };
-                }
+            var book = await _uow.Repository<Book>().Query()
+                .AsNoTracking()
+                .Where(b => b.Id == id)
+                .Select(ProjectToDto)
+                .FirstOrDefaultAsync();
 
-                var book = await _uow.Repository<Book>().GetAsync(b => b.Id == dto.Id);
-                if (book == null) return new ResponseResult 
-                { 
-                    Result = Result.NoDataFound, 
-                    Code = 404, 
-                    MessageEn = "Book not found",
-                    MessageAr = "الكتاب غير موجود"
-                };
+            if (book == null)
+                return ResponseResult.NotFound("Book not found", "الكتاب غير موجود");
 
-                // check unique title
-                var existing = await _uow.Repository<Book>().GetAsync(b => b.Title.ToLower() == dto.Title.ToLower() && b.Id != dto.Id);
-                if (existing != null) 
-                    return new ResponseResult 
-                    { 
-                        Result = Result.Exist, 
-                        Code = 400, 
-                        MessageEn = "A book with the same title already exists",
-                        MessageAr = "يوجد كتاب بنفس العنوان بالفعل"
-                    };
-
-                var diff = dto.TotalCopies - book.TotalCopies;
-                book.Title = dto.Title;
-                book.TotalCopies = dto.TotalCopies;
-                book.AvailableCopies = Math.Max(0, book.AvailableCopies + diff);
-
-                _uow.Repository<Book>().Update(book);
-                await _uow.SaveAsync();
-
-                var updated = _mapper.Map<BookDto>(book);
-                return new ResponseResult 
-                { 
-                    Result = Result.Success, 
-                    Code = 200, 
-                    Data = updated, 
-                    DataCount = 1,
-                    MessageEn = "Book updated successfully",
-                    MessageAr = "تم تحديث الكتاب بنجاح"
-                };
-            }
-            catch (Exception ex)
-            {
-                return new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = ex.Message 
-                };
-            }
+            return ResponseResult.Success(book, "Book details retrieved successfully");
         }
 
-        public async Task<ResponseResult> DeleteAsync(int bookId)
+        public async Task<ResponseResult> CreateAsync(BookUpsertDto dto)
         {
-            try
-            {
-                var book = await _uow.Repository<Book>().GetAsync(b => b.Id == bookId);
-                if (book == null) 
-                    return new ResponseResult 
-                    { 
-                        Result = Result.NoDataFound, 
-                        Code = 404, 
-                        MessageEn = "Book not found",
-                        MessageAr = "الكتاب غير موجود"
-                    };
+            var validation = await _validator.ValidateAsync(dto);
+            if (!validation.IsValid) return ResponseResult.Invalid(validation);
 
-                await _uow.Repository<Book>().SoftDeleteAsync(bookId);
-                await _uow.SaveAsync();
-                return new ResponseResult 
-                { 
-                    Result = Result.Success, 
-                    Code = 200, 
-                    MessageEn = "Deleted",
-                    MessageAr = "تم الحذف"
-                };
-            }
-            catch (Exception ex)
+            var categoryExists = await _uow.Repository<Category>().AnyAsync(c => c.Id == dto.CategoryId);
+            if (!categoryExists)
+                return ResponseResult.Fail(400, "Selected category does not exist", "التصنيف المحدد غير موجود");
+
+            var title = dto.Title.Trim();
+            var titleExists = await _uow.Repository<Book>().AnyAsync(b => b.Title.ToLower() == title.ToLower());
+            if (titleExists)
+                return ResponseResult.Exists("A book with the same title already exists", "يوجد كتاب بنفس العنوان بالفعل");
+
+            var normalizedImages = NormalizeImages(dto.CoverImageUrl, dto.ImageUrls);
+            var primaryCover = normalizedImages.FirstOrDefault();
+
+            var book = new Book
             {
-                return new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = ex.Message
-                };
-            }
-        }
-        public async Task<ResponseResult> GetAllAsync()
-        {
-            try
-            {
-                var books = (await _uow.Repository<Book>().GetAllAsync()).ToList();
-                var dtos = _mapper.Map<List<BookDto>>(books);
-                // populate waiting list counts
-                foreach (var dto in dtos)
+                Title = title,
+                TitleAr = string.IsNullOrWhiteSpace(dto.TitleAr) ? null : dto.TitleAr.Trim(),
+                Author = dto.Author.Trim(),
+                AuthorAr = string.IsNullOrWhiteSpace(dto.AuthorAr) ? null : dto.AuthorAr.Trim(),
+                Isbn = string.IsNullOrWhiteSpace(dto.Isbn) ? null : dto.Isbn.Trim(),
+                Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
+                DescriptionAr = string.IsNullOrWhiteSpace(dto.DescriptionAr) ? null : dto.DescriptionAr.Trim(),
+                Price = dto.Price,
+                DiscountPrice = dto.DiscountPrice,
+                StockQuantity = dto.StockQuantity,
+                CoverImageUrl = primaryCover,
+                Publisher = string.IsNullOrWhiteSpace(dto.Publisher) ? null : dto.Publisher.Trim(),
+                PublishedDate = dto.PublishedDate,
+                PageCount = dto.PageCount,
+                Language = string.IsNullOrWhiteSpace(dto.Language) ? null : dto.Language.Trim(),
+                IsFeatured = dto.IsFeatured,
+                CategoryId = dto.CategoryId,
+                Images = normalizedImages.Select((url, idx) => new BookImage
                 {
-                    var count = (await _uow.Repository<WaitingListEntry>().GetAllAsync(w => w.BookId == dto.Id)).Count();
-                    dto.WaitingListCount = count;
-                }
+                    ImageUrl = url,
+                    SortOrder = idx,
+                    CreatedAt = DateTime.UtcNow
+                }).ToList()
+            };
 
-                return new ResponseResult 
-                { 
-                    Result = Result.Success, 
-                    Code = 200,
-                    Data = dtos, 
-                    DataCount = dtos.Count, 
-                    TotalCount = dtos.Count,
-                    MessageEn = "Books retrieved successfully",
-                    MessageAr = "تم استرجاع الكتب بنجاح"
-                };
-            }
-            catch (Exception ex)
-            {
-                return new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = ex.Message 
-                };
-            }
+            await _uow.Repository<Book>().CreateAsync(book);
+            await _uow.SaveAsync();
+
+            var created = await _uow.Repository<Book>().Query()
+                .AsNoTracking()
+                .Where(b => b.Id == book.Id)
+                .Select(ProjectToDto)
+                .FirstAsync();
+
+            return ResponseResult.Created(created, "Book created successfully", "تم إنشاء الكتاب بنجاح");
         }
 
-        public async Task<ResponseResult> GetDetailsAsync(int bookId)
+        public async Task<ResponseResult> UpdateAsync(int id, BookUpsertDto dto)
         {
-            try
-            {
-                var book = await _uow.Repository<Book>().GetAsync(b => b.Id == bookId);
-                if (book == null) 
-                    return new ResponseResult 
-                    { 
-                        Result = Result.NoDataFound, 
-                        Code = 404, 
-                        MessageEn = "Book not found",
-                        MessageAr = "الكتاب غير موجود"
-                    };
+            var validation = await _validator.ValidateAsync(dto);
+            if (!validation.IsValid) return ResponseResult.Invalid(validation);
 
-                var dto = _mapper.Map<BookDto>(book);
-                dto.WaitingListCount = (await _uow.Repository<WaitingListEntry>().GetAllAsync(w => w.BookId == dto.Id)).Count();
-               
-                return new ResponseResult 
-                { 
-                    Result = Result.Success,
-                    Code = 200, 
-                    Data = dto, 
-                    DataCount = 1, 
-                    TotalCount = 1,
-                    MessageEn = "Book details retrieved successfully",
-                    MessageAr = "تم استرجاع تفاصيل الكتاب بنجاح"
-                };
-            }
-            catch (Exception ex)
+            var book = await _uow.Repository<Book>().GetAsync(b => b.Id == id);
+            if (book == null)
+                return ResponseResult.NotFound("Book not found", "الكتاب غير موجود");
+
+            var categoryExists = await _uow.Repository<Category>().AnyAsync(c => c.Id == dto.CategoryId);
+            if (!categoryExists)
+                return ResponseResult.Fail(400, "Selected category does not exist", "التصنيف المحدد غير موجود");
+
+            var title = dto.Title.Trim();
+            var titleExists = await _uow.Repository<Book>().AnyAsync(b => b.Title.ToLower() == title.ToLower() && b.Id != id);
+            if (titleExists)
+                return ResponseResult.Exists("A book with the same title already exists", "يوجد كتاب بنفس العنوان بالفعل");
+
+            var normalizedImages = NormalizeImages(dto.CoverImageUrl, dto.ImageUrls);
+            var primaryCover = normalizedImages.FirstOrDefault();
+
+            book.Title = title;
+            book.TitleAr = string.IsNullOrWhiteSpace(dto.TitleAr) ? null : dto.TitleAr.Trim();
+            book.Author = dto.Author.Trim();
+            book.AuthorAr = string.IsNullOrWhiteSpace(dto.AuthorAr) ? null : dto.AuthorAr.Trim();
+            book.Isbn = string.IsNullOrWhiteSpace(dto.Isbn) ? null : dto.Isbn.Trim();
+            book.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
+            book.DescriptionAr = string.IsNullOrWhiteSpace(dto.DescriptionAr) ? null : dto.DescriptionAr.Trim();
+            book.Price = dto.Price;
+            book.DiscountPrice = dto.DiscountPrice;
+            book.StockQuantity = dto.StockQuantity;
+            book.CoverImageUrl = primaryCover;
+            book.Publisher = string.IsNullOrWhiteSpace(dto.Publisher) ? null : dto.Publisher.Trim();
+            book.PublishedDate = dto.PublishedDate;
+            book.PageCount = dto.PageCount;
+            book.Language = string.IsNullOrWhiteSpace(dto.Language) ? null : dto.Language.Trim();
+            book.IsFeatured = dto.IsFeatured;
+            book.CategoryId = dto.CategoryId;
+
+            // Replace existing book images with the new ordered list
+            var existingImages = await _uow.Repository<BookImage>().GetAllAsync(i => i.BookId == id);
+            foreach (var img in existingImages)
             {
-                return new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = ex.Message 
-                };
+                await _uow.Repository<BookImage>().HardDeleteAsync(img.Id);
             }
+            for (var i = 0; i < normalizedImages.Count; i++)
+            {
+                await _uow.Repository<BookImage>().CreateAsync(new BookImage
+                {
+                    BookId = id,
+                    ImageUrl = normalizedImages[i],
+                    SortOrder = i
+                });
+            }
+
+            _uow.Repository<Book>().Update(book);
+            await _uow.SaveAsync();
+
+            var updated = await _uow.Repository<Book>().Query()
+                .AsNoTracking()
+                .Where(b => b.Id == id)
+                .Select(ProjectToDto)
+                .FirstAsync();
+
+            return ResponseResult.Success(updated, "Book updated successfully", "تم تحديث الكتاب بنجاح");
         }
 
-        public async Task<ResponseResult> ReserveAsync(int bookId, string customerName)
+        public async Task<ResponseResult> DeleteAsync(int id)
         {
-            try
-            {
-                var book = await _uow.Repository<Book>().GetAsync(b => b.Id == bookId);
-                if (book == null)
-                    return new ResponseResult 
-                    { 
-                        Result = Result.NoDataFound, 
-                        Code = 404, 
-                        MessageEn = "Book not found",
-                        MessageAr = "الكتاب غير موجود"
-                    };
+            var book = await _uow.Repository<Book>().GetAsync(b => b.Id == id);
+            if (book == null)
+                return ResponseResult.NotFound("Book not found", "الكتاب غير موجود");
 
-                var existingReservation = (await _uow.Repository<Reservation>()
-                    .GetAllAsync(r => r.BookId == bookId && r.CustomerName == customerName)).FirstOrDefault();
+            await _uow.Repository<Book>().SoftDeleteAsync(id);
+            await _uow.SaveAsync();
 
-                if (existingReservation != null) 
-                    return new ResponseResult { 
-                        Result = Result.Exist, 
-                        Code = 400, 
-                        MessageEn = "Customer already has a reservation for this book",
-                        MessageAr = "العميل لديه حجز بالفعل لهذا الكتاب"
-                    };
-
-                var existingWaiting = (await _uow.Repository<WaitingListEntry>()
-                    .GetAllAsync(w => w.BookId == bookId && w.CustomerName == customerName)).FirstOrDefault();
-
-                if (existingWaiting != null) return new ResponseResult { 
-                    Result = Result.Exist, 
-                    Code = 400, 
-                    MessageEn = "Customer is already in the waiting list for this book",
-                    MessageAr = "العميل موجود بالفعل في قائمة الانتظار لهذا الكتاب"
-                };
-
-                if (book.AvailableCopies > 0)
-                {
-                    var reservation = new Reservation 
-                    { BookId = bookId, CustomerName = customerName };
-
-                    await _uow.Repository<Reservation>().CreateAsync(reservation);
-
-                    book.AvailableCopies = Math.Max(0, book.AvailableCopies - 1);
-                    _uow.Repository<Book>().Update(book);
-                    var saved = await _uow.SaveAsync();
-
-                    return saved ? new ResponseResult 
-                    { 
-                        Result = Result.Success, 
-                        Code = 201, 
-                        MessageEn = "Reserved",
-                        MessageAr = "تم الحجز"
-                    } : new ResponseResult 
-                    { 
-                        Result = Result.Failed, 
-                        Code = 500, 
-                        MessageEn = "Failed to reserve",
-                        MessageAr = "فشل في الحجز"
-                    };
-                }
-
-                var entry = new WaitingListEntry 
-                { BookId = bookId, CustomerName = customerName };
-
-                await _uow.Repository<WaitingListEntry>().CreateAsync(entry);
-                var savedWaiting = await _uow.SaveAsync();
-
-                return savedWaiting ? new ResponseResult 
-                { 
-                    Result = Result.Success, 
-                    Code = 201, 
-                    MessageEn = "Added to waiting list",
-                    MessageAr = "تمت الإضافة إلى قائمة الانتظار"
-                } : new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = "Failed to join waiting list",
-                    MessageAr = "فشل في الانضمام إلى قائمة الانتظار"
-                };
-            }
-            catch (Exception ex)
-            {
-                return new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = ex.Message 
-                };
-            }
+            return ResponseResult.Success(null, "Book deleted successfully", "تم حذف الكتاب بنجاح");
         }
 
-        public async Task<ResponseResult> ReturnAsync(int bookId)
+        private static List<string> NormalizeImages(string? coverImageUrl, List<string>? imageUrls)
         {
-            try
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrWhiteSpace(coverImageUrl))
             {
-                var book = await _uow.Repository<Book>().GetAsync(b => b.Id == bookId);
-                if (book == null) 
-                    return new ResponseResult 
-                    { 
-                        Result = Result.NoDataFound, 
-                        Code = 404, 
-                        MessageEn = "Book not found" 
-                    };
-
-                var waiting = (await _uow.Repository<WaitingListEntry>()
-                    .GetAllAsync(w => w.BookId == bookId, asNoTracking: false))
-                              .OrderBy(w => w.JoinedAt)
-                              .FirstOrDefault();
-
-                if (waiting != null)
-                {
-                    var reservation = new Reservation 
-                    { BookId = bookId, CustomerName = waiting.CustomerName };
-                    await _uow.Repository<Reservation>().CreateAsync(reservation);
-                    await _uow.Repository<WaitingListEntry>().SoftDeleteAsync(waiting.Id);
-                    var saved = await _uow.SaveAsync();
-
-                    return saved ? new ResponseResult 
-                    { 
-                        Result = Result.Success, 
-                        Code = 200, 
-                        MessageEn = "Assigned to waiting customer",
-                        MessageAr = "تم التعيين للعميل في قائمة الانتظار"
-                    } : new ResponseResult 
-                    { 
-                        Result = Result.Failed, 
-                        Code = 500, 
-                        MessageEn = "Failed to assign to waiting customer",
-                        MessageAr = "فشل في التعيين للعميل في قائمة الانتظار"
-                    };
-                }
-
-                // Do not increase available copies beyond total copies
-                if (book.AvailableCopies >= book.TotalCopies)
-                {
-                    return new ResponseResult
-                    {
-                        Result = Result.Success,
-                        Code = 200,
-                        MessageEn = "All copies are already available",
-                        MessageAr = "جميع النسخ متوفرة بالفعل"
-                    };
-                }
-
-                book.AvailableCopies = book.AvailableCopies + 1;
-                _uow.Repository<Book>().Update(book);
-                var result = await _uow.SaveAsync();
-                return result ? new ResponseResult 
-                { 
-                    Result = Result.Success, 
-                    Code = 200, 
-                    MessageEn = "Returned",
-                    MessageAr = "تمت الإرجاع"
-                } : new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = "Failed to return book",
-                    MessageAr = "فشل في إرجاع الكتاب"
-                };
+                var trimmed = coverImageUrl.Trim();
+                if (seen.Add(trimmed)) result.Add(trimmed);
             }
-            catch (Exception ex)
+
+            if (imageUrls != null)
             {
-                return new ResponseResult 
-                { 
-                    Result = Result.Failed, 
-                    Code = 500, 
-                    MessageEn = ex.Message,
-                    MessageAr = "فشل في إرجاع الكتاب"
-                };
+                foreach (var url in imageUrls)
+                {
+                    if (string.IsNullOrWhiteSpace(url)) continue;
+                    var trimmed = url.Trim();
+                    if (seen.Add(trimmed)) result.Add(trimmed);
+                }
             }
+
+            return result;
         }
     }
 }

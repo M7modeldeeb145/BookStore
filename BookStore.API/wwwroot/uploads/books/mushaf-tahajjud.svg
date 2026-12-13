@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#112236"/>
+      <stop offset="100%" stop-color="#1c3654"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f5dc8e"/>
+      <stop offset="50%" stop-color="#e0ba60"/>
+      <stop offset="100%" stop-color="#9e7820"/>
+    </linearGradient>
+    <pattern id="stars" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M20 2 L24 16 L38 20 L24 24 L20 38 L16 24 L2 20 L16 16 Z" fill="none" stroke="#e0ba60" stroke-opacity="0.10" stroke-width="0.8"/>
+    </pattern>
+  </defs>
+  <rect width="400" height="600" fill="url(#bg)"/>
+  <rect width="400" height="600" fill="url(#stars)"/>
+  <rect x="0" y="0" width="22" height="600" fill="#000000" fill-opacity="0.22"/>
+  <rect x="24" y="24" width="352" height="552" rx="8" fill="none" stroke="url(#goldGrad)" stroke-width="2.5"/>
+  <rect x="34" y="34" width="332" height="532" rx="4" fill="none" stroke="url(#goldGrad)" stroke-width="1" stroke-opacity="0.75"/>
+  <!-- Islamic Arch Frame -->
+  <path d="M56 544 L56 170 Q56 96 200 66 Q344 96 344 170 L344 544 Z" fill="none" stroke="url(#goldGrad)" stroke-width="1.6" stroke-opacity="0.85"/>
+  <!-- Top Medallion -->
+  <polygon points="200,92 214,114 200,136 186,114" fill="url(#goldGrad)" fill-opacity="0.9"/>
+  <circle cx="200" cy="114" r="5" fill="#112236"/>
+  <!-- Center Ornate Medallion -->
+  <ellipse cx="200" cy="272" rx="126" ry="96" fill="#112236" fill-opacity="0.78" stroke="url(#goldGrad)" stroke-width="2.2"/>
+  <ellipse cx="200" cy="272" rx="116" ry="86" fill="none" stroke="url(#goldGrad)" stroke-width="1" stroke-dasharray="4 4"/>
+  <text x="200" y="262" text-anchor="middle" fill="#f7e3a8" font-family="Amiri, 'Traditional Arabic', Georgia, serif" font-size="36" font-weight="700">مصحف القيام</text>
+  <text x="200" y="308" text-anchor="middle" fill="#e0ba60" font-family="Amiri, 'Traditional Arabic', Georgia, serif" font-size="28" font-weight="700">حجم الجوامعي</text>
+  <!-- Divider -->
+  <line x1="92" y1="416" x2="176" y2="416" stroke="url(#goldGrad)" stroke-width="1.2"/>
+  <polygon points="200,406 210,416 200,426 190,416" fill="url(#goldGrad)"/>
+  <line x1="224" y1="416" x2="308" y2="416" stroke="url(#goldGrad)" stroke-width="1.2"/>
+  <!-- English Title -->
+  <text x="200" y="462" text-anchor="middle" fill="#f9f2dc" font-family="Georgia, serif" font-size="18" font-weight="700" letter-spacing="2">TAHAJJUD MUSHAF</text>
+  <text x="200" y="492" text-anchor="middle" fill="#e0ba60" font-family="Inter, Arial, sans-serif" font-size="12.5" letter-spacing="1">Extra Large Stand Size</text>
+  <text x="200" y="534" text-anchor="middle" fill="#f5e6bd" fill-opacity="0.72" font-family="Amiri, Georgia, serif" font-size="13">دار النور للمصاحف · AL-NOOR</text>
+</svg>

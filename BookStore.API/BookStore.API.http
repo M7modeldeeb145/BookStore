@@ -1,6 +1,27 @@
-@BookStore.API_HostAddress = http://localhost:5261
+@host = https://localhost:7161
 
-GET {{BookStore.API_HostAddress}}/weatherforecast/
+### Get categories
+GET {{host}}/api/categories
 Accept: application/json
 
-###
+### Get books (paged)
+GET {{host}}/api/books?page=1&pageSize=12&sortBy=newest
+Accept: application/json
+
+### Login as Admin
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@bookstore.com",
+  "password": "Admin@123"
+}
+
+### Login as Customer
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "customer@bookstore.com",
+  "password": "Customer@123"
+}

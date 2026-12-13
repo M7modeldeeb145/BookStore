@@ -1,11 +1,11 @@
-using BookStore.Domain.Entities;
+﻿using BookStore.Domain.Entities;
 using BookStore.Domain.Interfaces;
 using BookStore.Presistance.Context;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using System.Linq.Expressions;
 
-namespace Task_Manager.Persistence.Repositories
+namespace BookStore.Presistance.Repositories
 {
     public class GenericRepository<T> : IGenericRepository<T> where T : MainBaseEntity
     {
@@ -47,6 +47,16 @@ namespace Task_Manager.Persistence.Repositories
             if (include != null) query = include(query);
             if (asNoTracking) query = query.AsNoTracking();
             return await query.FirstOrDefaultAsync();
+        }
+
+        public async Task<int> CountAsync(Expression<Func<T, bool>>? predicate = null)
+        {
+            return predicate == null ? await _dbSet.CountAsync() : await _dbSet.CountAsync(predicate);
+        }
+
+        public async Task<bool> AnyAsync(Expression<Func<T, bool>> predicate)
+        {
+            return await _dbSet.AnyAsync(predicate);
         }
 
         public async Task CreateAsync(T entity)

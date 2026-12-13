@@ -1,5 +1,6 @@
+﻿using BookStore.Application.Dtos;
 using BookStore.Application.IServices;
-using BookStore.Application.Dtos;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BookStore.API.Controllers
@@ -16,52 +17,40 @@ namespace BookStore.API.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetAll()
+        public async Task<IActionResult> GetAll([FromQuery] BookQueryParams query)
         {
-            var result = await _bookService.GetAllAsync();
+            var result = await _bookService.GetAllAsync(query);
             return StatusCode(result.Code, result);
         }
 
-        [HttpGet("{id}")]
-        public async Task<IActionResult> Get(int id)
+        [HttpGet("{id:int}")]
+        public async Task<IActionResult> GetById(int id)
         {
-            var result = await _bookService.GetDetailsAsync(id);
+            var result = await _bookService.GetByIdAsync(id);
             return StatusCode(result.Code, result);
         }
 
-        [HttpPost("{id}/reserve")]
-        public async Task<IActionResult> Reserve(int id, [FromQuery] string customer)
-        {
-            if (string.IsNullOrWhiteSpace(customer)) return BadRequest("Customer name is required");
-            var result = await _bookService.ReserveAsync(id, customer);
-            return StatusCode(result.Code, result);
-        }
-
+        [Authorize(Roles = "Admin")]
         [HttpPost]
-        public async Task<IActionResult> Create([FromBody] CreateBookDto dto)
+        public async Task<IActionResult> Create([FromBody] BookUpsertDto dto)
         {
             var result = await _bookService.CreateAsync(dto);
             return StatusCode(result.Code, result);
         }
 
-        [HttpPut]
-        public async Task<IActionResult> Update([FromBody] UpdateBookDto dto)
+        [Authorize(Roles = "Admin")]
+        [HttpPut("{id:int}")]
+        public async Task<IActionResult> Update(int id, [FromBody] BookUpsertDto dto)
         {
-            var result = await _bookService.UpdateAsync(dto);
+            var result = await _bookService.UpdateAsync(id, dto);
             return StatusCode(result.Code, result);
         }
 
-        [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
+        [HttpDelete("{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
             var result = await _bookService.DeleteAsync(id);
-            return StatusCode(result.Code, result);
-        }
-
-        [HttpPost("{id}/return")]
-        public async Task<IActionResult> Return(int id)
-        {
-            var result = await _bookService.ReturnAsync(id);
             return StatusCode(result.Code, result);
         }
     }

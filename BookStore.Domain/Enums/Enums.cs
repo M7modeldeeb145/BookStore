@@ -1,0 +1,30 @@
+﻿namespace BookStore.Domain.Enums
+{
+    public enum UserRole
+    {
+        Customer = 0,
+        Admin = 1
+    }
+
+    public enum OrderStatus
+    {
+        Pending = 0,
+        Processing = 1,
+        Shipped = 2,
+        Delivered = 3,
+        Cancelled = 4
+    }
+
+    public enum PaymentMethod
+    {
+        CashOnDelivery = 0,
+        Card = 1
+    }
+
+    public enum PaymentStatus
+    {
+        Pending = 0,
+        Paid = 1,
+        Refunded = 2
+    }
+}
