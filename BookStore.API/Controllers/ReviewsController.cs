@@ -1,4 +1,4 @@
-﻿using BookStore.API.Extensions;
+using BookStore.API.Extensions;
 using BookStore.Application.Dtos;
 using BookStore.Application.IServices;
 using Microsoft.AspNetCore.Authorization;
@@ -17,6 +17,7 @@ namespace BookStore.API.Controllers
             _reviewService = reviewService;
         }
 
+        [AllowAnonymous]
         [HttpGet]
         public async Task<IActionResult> GetByBook(int bookId)
         {
@@ -24,11 +25,14 @@ namespace BookStore.API.Controllers
             return StatusCode(result.Code, result);
         }
 
-        [Authorize]
+        [AllowAnonymous]
         [HttpPost]
         public async Task<IActionResult> Create(int bookId, [FromBody] CreateReviewDto dto)
         {
-            var result = await _reviewService.CreateAsync(bookId, User.GetUserId(), dto);
+            int? userId = User.Identity?.IsAuthenticated == true ? User.GetUserId() : null;
+            if (userId == 0) userId = null;
+
+            var result = await _reviewService.CreateAsync(bookId, userId, dto);
             return StatusCode(result.Code, result);
         }
 

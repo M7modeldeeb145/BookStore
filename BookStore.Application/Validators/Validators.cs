@@ -78,6 +78,8 @@ namespace BookStore.Application.Validators
         {
             RuleFor(x => x.Rating).InclusiveBetween(1, 5).WithMessage("Rating must be between 1 and 5");
             RuleFor(x => x.Comment).MaximumLength(2000).When(x => !string.IsNullOrEmpty(x.Comment));
+            RuleFor(x => x.ReviewerName).MaximumLength(150).When(x => !string.IsNullOrEmpty(x.ReviewerName));
+            RuleFor(x => x.ReviewerPhone).MaximumLength(30).When(x => !string.IsNullOrEmpty(x.ReviewerPhone));
         }
     }
 

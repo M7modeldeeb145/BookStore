@@ -32,7 +32,7 @@ namespace BookStore.Application.IServices
     public interface IReviewService
     {
         Task<ResponseResult> GetByBookAsync(int bookId);
-        Task<ResponseResult> CreateAsync(int bookId, int userId, CreateReviewDto dto);
+        Task<ResponseResult> CreateAsync(int bookId, int? userId, CreateReviewDto dto);
         Task<ResponseResult> DeleteAsync(int bookId, int reviewId, int requesterId, bool isAdmin);
     }
 
